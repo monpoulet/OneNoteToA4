@@ -44,6 +44,7 @@ st.write(
     "L'outil le découpe en feuilles A4 horizontales, puis propose le fichier "
     "au téléchargement. Le PDF n'est pas conservé après le traitement. "
     "Pour mes futurs collègues TPTS de la Prépa 2027 et notre Super-Prof Y.  \n"
+    "Cela prend quelques minutes. 1 fichier à la fois, s'il vous plaît.  \n"
     "Made with love, by Marc P."
 )
 
