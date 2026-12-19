@@ -42,8 +42,8 @@ st.title("OneNote vers A4")
 st.write(
     "Déposez un PDF canevas OneNote, souvent une page très longue. "
     "L'outil le découpe en feuilles A4 horizontales, puis propose le fichier "
-    "au téléchargement. Le PDF n'est pas conservé après le traitement."
-    "Pour mes collègues futurs TPTS de la Prépa 2027 et notre Super-Prof Y."
+    "au téléchargement. Le PDF n'est pas conservé après le traitement. "
+    "Pour mes collègues futurs TPTS de la Prépa 2027 et notre Super-Prof Y. "
     "Marc P."
 )
 
