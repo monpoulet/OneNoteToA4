@@ -43,7 +43,7 @@ st.write(
     "Déposez un PDF canevas OneNote, souvent une page très longue. "
     "L'outil le découpe en feuilles A4 horizontales, puis propose le fichier "
     "au téléchargement. Le PDF n'est pas conservé après le traitement. "
-    "Pour mes futurs collègues TPTS de la Prépa 2027 et notre Super-Prof Y./n"
+    "Pour mes futurs collègues TPTS de la Prépa 2027 et notre Super-Prof Y."/n
     "Made with love, by Marc P."
 )
 
