@@ -2,7 +2,8 @@
 # Dépendance : PyMuPDF.  python -m pip install PyMuPDF
 """Découpe un PDF canevas (une page très longue, OneNote) en feuilles A4 horizontales.
 
-Le script ne prend pas d'arguments. Il demande le fichier dans la console.
+En console, le script demande le fichier. `convert_pdf_bytes` découpe un PDF
+reçu en mémoire, pour l'interface web.
 Il ignore le fond, repère les blocs d'écriture, et les pose les uns sous les
 autres. Une seconde passe agrandit chaque page jusqu'à la largeur ou la hauteur.
 Aucun passage n'est renvoyé sur une colonne à côté : la lecture reste suivie.
@@ -26,8 +27,14 @@ from pathlib import Path
 
 try:
     import pymupdf as fitz
-except ImportError:
-    sys.exit("PyMuPDF manque. Installez-le avec : python -m pip install PyMuPDF")
+except ImportError as exc:
+    raise ImportError(
+        "PyMuPDF manque. Installez-le avec : python -m pip install PyMuPDF"
+    ) from exc
+
+
+class DecoupeError(Exception):
+    """Le PDF ne peut pas être découpé."""
 
 
 # A4 paysage : la largeur utile est le grand côté.
@@ -520,7 +527,7 @@ def build_pieces(
     return pieces, typical, ref
 
 
-def describe(plan: Plan, destination: Path) -> None:
+def describe(plan: Plan, destination: str) -> None:
     usable_w, usable_h = usable_size()
     min_w, typical_w, max_w = plan.ink_width_mm
     zooms = [piece.scale for sheet in plan.sheets for piece in sheet] or [plan.ref_scale]
@@ -571,7 +578,12 @@ def describe(plan: Plan, destination: Path) -> None:
     print(f"Fichier prévu : {destination}")
 
 
-def write_pdf(source: fitz.Document, sheets: list[list[Piece]], destination: Path) -> None:
+def write_pdf(
+    source: fitz.Document,
+    sheets: list[list[Piece]],
+    destination: Path | None = None,
+    title: str | None = None,
+) -> bytes:
     usable_w, usable_h = usable_size()
     removed = bleach_paper(source)
     render_from = source
@@ -616,10 +628,15 @@ def write_pdf(source: fitz.Document, sheets: list[list[Piece]], destination: Pat
         )
         print(f"\r  mise en page {index}/{total}", end="", flush=True)
     print()
-    rasterize(output, destination)
+    pdf = rasterize(
+        output,
+        destination,
+        title=title or (destination.stem if destination is not None else "A4"),
+    )
     output.close()
     if bleached is not None:
         bleached.close()
+    return pdf
 
 
 _FILL_COLOR = re.compile(
@@ -795,6 +812,8 @@ def accelerator() -> Accelerator:
 
 def render_workers(page_count: int, on_gpu: bool = False) -> int:
     """Nombre de pages dessinées en même temps. MuPDF reste sur le processeur."""
+    if os.environ.get("ONENOTE_SERIAL") == "1":
+        return 1
     cores = os.cpu_count() or 1
     if page_count < 2 or cores < 2:
         return 1
@@ -1014,8 +1033,12 @@ def _render_parallel(
     return images
 
 
-def rasterize(vector: fitz.Document, destination: Path) -> None:
-    """Enregistre chaque page en JPEG. Le document vectoriel n'est pas écrit."""
+def rasterize(
+    vector: fitz.Document,
+    destination: Path | None = None,
+    title: str = "A4",
+) -> bytes:
+    """Produit un PDF image. Écrit le fichier seulement si un chemin est donné."""
     colors = paper_rgbs()
     total = vector.page_count
     chosen = accelerator()
@@ -1035,9 +1058,12 @@ def rasterize(vector: fitz.Document, destination: Path) -> None:
     for image, page in zip(images, vector, strict=True):
         sheet = raster.new_page(width=page.rect.width, height=page.rect.height)
         sheet.insert_image(sheet.rect, stream=image)
-    raster.set_metadata({"title": destination.stem})
-    raster.save(destination, garbage=4, deflate=True)
+    raster.set_metadata({"title": title})
+    pdf = raster.tobytes(garbage=4, deflate=True)
     raster.close()
+    if destination is not None:
+        destination.write_bytes(pdf)
+    return pdf
 
 
 def measure(
@@ -1084,26 +1110,11 @@ def make_plan(pages: list[tuple[int, list[fitz.Rect], fitz.Rect]]) -> Plan:
     )
 
 
-def main() -> None:
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    if hasattr(sys.stdin, "reconfigure"):
-        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
-
-    print("Découpe d'un canevas PDF en A4 horizontal.")
-    print()
-    path = ask_pdf()
-    destination = path.with_name(f"{path.stem} - A4.pdf")
-
-    print("Ouverture et repérage de l'écriture…")
-    PAPER_FILL.clear()
-    source = fitz.open(path)
+def read_canvas(source: fitz.Document) -> list[tuple[int, list[fitz.Rect], fitz.Rect]]:
     if source.needs_pass:
-        source.close()
-        sys.exit("Ce PDF est protégé par un mot de passe.")
+        raise DecoupeError("Ce PDF est protégé par un mot de passe.")
     if source.page_count == 0:
-        source.close()
-        sys.exit("Ce PDF ne contient aucune page.")
+        raise DecoupeError("Ce PDF ne contient aucune page.")
 
     pages: list[tuple[int, list[fitz.Rect], fitz.Rect]] = []
     for index, page in enumerate(source):
@@ -1120,11 +1131,63 @@ def main() -> None:
         pages.append((index, rects, fitz.Rect(page.rect)))
 
     if not pages:
+        raise DecoupeError("Aucune écriture ni dessin repéré dans ce PDF.")
+    return pages
+
+
+def convert_document(source: fitz.Document, title: str = "canevas") -> bytes:
+    """Découpe un canevas déjà ouvert et renvoie le PDF A4, sans fichier durable."""
+    print("Ouverture et repérage de l'écriture…")
+    PAPER_FILL.clear()
+    pages = read_canvas(source)
+    plan = make_plan(pages)
+    destination_name = f"{title} - A4.pdf"
+    describe(plan, destination_name)
+    print()
+    print("Création des pages…")
+    pdf = write_pdf(source, plan.sheets, title=f"{title} - A4")
+    size_mb = len(pdf) / (1024 * 1024)
+    print(f"Terminé : {destination_name}")
+    print(f"{len(plan.sheets)} pages, {size_mb:.1f} Mo.".replace(".", ","))
+    return pdf
+
+
+def convert_pdf_bytes(data: bytes, title: str = "canevas") -> bytes:
+    """Découpe un PDF reçu en mémoire. Rien n'est écrit sur le disque."""
+    if not data:
+        raise DecoupeError("Le fichier PDF est vide.")
+    try:
+        source = fitz.open(stream=data, filetype="pdf")
+    except Exception as exc:
+        raise DecoupeError("Ce fichier n'est pas un PDF lisible.") from exc
+    try:
+        return convert_document(source, title)
+    finally:
         source.close()
-        sys.exit("Aucune écriture ni dessin repéré dans ce PDF.")
+
+
+def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+
+    print("Découpe d'un canevas PDF en A4 horizontal.")
+    print()
+    path = ask_pdf()
+    destination = path.with_name(f"{path.stem} - A4.pdf")
+
+    print("Ouverture et repérage de l'écriture…")
+    PAPER_FILL.clear()
+    source = fitz.open(path)
+    try:
+        pages = read_canvas(source)
+    except DecoupeError as exc:
+        source.close()
+        sys.exit(str(exc))
 
     plan = make_plan(pages)
-    describe(plan, destination)
+    describe(plan, str(destination))
     print()
     print("Entrée = créer ce PDF.  n = abandon")
     answer = input("> ").strip().lower()
