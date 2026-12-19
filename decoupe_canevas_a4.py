@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Dépendance : PyMuPDF.  python -m pip install PyMuPDF
+# version Github
 """Découpe un PDF canevas (une page très longue, OneNote) en feuilles A4 horizontales.
 
 En console, le script demande le fichier. `convert_pdf_bytes` découpe un PDF
