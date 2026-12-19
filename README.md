@@ -1,6 +1,6 @@
 # OneNoteToA4
 
-Découpe un PDF canevas OneNote, souvent une page très longue, en feuilles A4 horizontales pour une lecture plus confortable.
+Découpe un PDF canevas OneNote, souvent une page très longue, en feuilles A4 horizontales pour une lecture plus confortable. Pour notre super-prof de Maths & Chimie et mes collègues-élèves de la Prépa 2027 TPTS !
 
 ## Utilisation en ligne
 
