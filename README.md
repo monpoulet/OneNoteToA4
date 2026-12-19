@@ -1,2 +1,2 @@
 # OneNoteToA4
-Rasterize OneNote Pdf Document to A4 page file, for a better reading confort.
+Rasterize ultra-long OneNote Pdf Document to A4 page file, for a better reading confort.
